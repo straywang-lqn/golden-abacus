@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import MonthNavigation from './MonthNavigation.vue'
+import SwipeRepeatRow from './SwipeRepeatRow.vue'
 import {
   categoryBreakdown,
   formatMoney,
@@ -26,9 +27,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   selectMonth: [month: Date]
   edit: [transaction: Transaction]
+  repeat: [transaction: Transaction]
   settings: []
 }>()
 
+// 分类明细与其他列表共用快捷操作，同时仅展开一行。
+const openedId = ref<string | null>(null)
 // 收支切换同时作用于分类和趋势，月度总览始终保留全部收支。
 const selectedType = ref<TransactionType>('expense')
 // 页面文案共用当前收支名称，避免切换后标题与数据不一致。
@@ -153,11 +157,11 @@ function selectTrendMonth(month: Date) {
         <button class="text-button" @click="closeCategory">收起</button>
       </div>
       <p class="category-detail-summary"><span>{{ selectedTransactions.length }} 笔，合计</span><strong :class="selectedType">{{ formatMoney(selectedCategory.amount) }}</strong></p>
-      <button v-for="item in selectedTransactions" :key="item.id" class="compact-transaction" @click="$emit('edit', item)">
+      <SwipeRepeatRow v-for="item in selectedTransactions" :key="item.id" v-model:opened-id="openedId" :item="item" :label="item.note || categoriesById.get(item.categoryId)?.name || '支出'" compact @edit="$emit('edit', $event)" @repeat="$emit('repeat', $event)">
         <span>{{ new Date(item.occurredAt).getMonth() + 1 }}月{{ new Date(item.occurredAt).getDate() }}日</span>
         <b>{{ item.note || categoriesById.get(item.categoryId)?.name }}</b>
         <strong :class="item.type">{{ formatSignedMoney(item) }}</strong>
-      </button>
+      </SwipeRepeatRow>
     </section>
 
     <!-- 固定 viewBox 使六个点在不同屏宽上保持相同相对位置。 -->

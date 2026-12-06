@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import DatePickerSheet from './DatePickerSheet.vue'
+import SwipeRepeatRow from './SwipeRepeatRow.vue'
 import { filterTransactions, formatDateInput, formatMoney, formatSignedMoney, groupTransactionsByDay, summarize, toCents, type Category, type Transaction, type TransactionType, type TransactionFilter } from '../domain'
 import { useSheetFocus } from '../useSheetFocus'
 
 /** 搜索接收按需载入的全部历史，条件变化只在本机筛选。 */
 const props = defineProps<{ transactions: Transaction[]; categories: Category[]; loading: boolean; loadError: string; initialFilter?: TransactionFilter }>()
 /** 编辑与失败重试仍由根组件读写数据库。 */
-const emit = defineEmits<{ close: []; edit: [item: Transaction]; retry: [] }>()
+const emit = defineEmits<{ close: []; edit: [item: Transaction]; repeat: [item: Transaction]; retry: [] }>()
+
+// 搜索结果复用滑动行，筛选后的列表同时只展开一条操作区。
+const openedId = ref<string | null>(null)
 
 // 空条件表示全部历史；日期草稿仅在共享选择器确认后提交。
 const query = ref(props.initialFilter?.query ?? '')
@@ -91,11 +95,11 @@ function openDate(target: 'start' | 'end') {
           <div class="search-summary" aria-live="polite"><b>找到 {{ matches.length }} 笔</b><span>支出 {{ formatMoney(summary.expense) }}</span><span>收入 {{ formatMoney(summary.income) }}</span></div>
           <section v-for="group in groups" :key="group.key" class="transaction-group">
             <h2>{{ group.key.replaceAll('-', ' / ') }}</h2>
-            <button v-for="item in group.items" :key="item.id" class="transaction-row" @click="emit('edit', item)">
+            <SwipeRepeatRow v-for="item in group.items" :key="item.id" v-model:opened-id="openedId" :item="item" :label="item.note || categoriesById.get(item.categoryId)?.name || '支出'" @edit="emit('edit', $event)" @repeat="emit('repeat', $event)">
               <span class="category-icon" aria-hidden="true">{{ categoriesById.get(item.categoryId)?.icon ?? '•' }}</span>
               <span class="transaction-copy"><b>{{ item.note || categoriesById.get(item.categoryId)?.name }}</b><small v-if="item.note">{{ categoriesById.get(item.categoryId)?.name }}</small></span>
               <span :class="['transaction-amount', item.type]">{{ formatSignedMoney(item) }}</span>
-            </button>
+            </SwipeRepeatRow>
           </section>
           <p v-if="!matches.length" class="empty-copy">没有符合条件的账目，试试减少筛选条件。</p>
         </template>

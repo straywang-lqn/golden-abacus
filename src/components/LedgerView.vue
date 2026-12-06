@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import MonthNavigation from './MonthNavigation.vue'
+import SwipeRepeatRow from './SwipeRepeatRow.vue'
 import {
   formatMoney,
   budgetProgress,
@@ -28,6 +29,7 @@ const props = defineProps<{
 defineEmits<{
   selectMonth: [month: Date]
   edit: [transaction: Transaction]
+  repeat: [transaction: Transaction]
   add: []
   settings: []
   dismissNotice: []
@@ -36,6 +38,8 @@ defineEmits<{
   exportData: []
 }>()
 
+// 展开状态属于当前列表，同一时刻只显示一行快捷操作。
+const openedId = ref<string | null>(null)
 // 三个派生值随 props 自动更新，模板不重复执行汇总、分组和分类查找。
 const summary = computed(() => summarize(props.transactions))
 const grouped = computed(() => groupTransactionsByDay(props.transactions))
@@ -99,11 +103,14 @@ const exceededCategories = computed(() => progress.value?.categories.filter((cat
           <span>{{ group.label }}</span>
           <span class="daily-expense">支出合计 {{ formatMoney(summarize(group.items).expense) }}</span>
         </h2>
-        <button
+        <SwipeRepeatRow
           v-for="item in group.items"
           :key="item.id"
-          class="transaction-row"
-          @click="$emit('edit', item)"
+          v-model:opened-id="openedId"
+          :item="item"
+          :label="item.note || categoriesById.get(item.categoryId)?.name || '支出'"
+          @edit="$emit('edit', $event)"
+          @repeat="$emit('repeat', $event)"
         >
           <span class="category-icon" aria-hidden="true">{{ categoriesById.get(item.categoryId)?.icon ?? '•' }}</span>
           <span class="transaction-copy">
@@ -111,7 +118,7 @@ const exceededCategories = computed(() => progress.value?.categories.filter((cat
             <small v-if="item.note">{{ categoriesById.get(item.categoryId)?.name }}</small>
           </span>
           <span :class="['transaction-amount', item.type]">{{ formatSignedMoney(item) }}</span>
-        </button>
+        </SwipeRepeatRow>
       </section>
     </section>
 
