@@ -196,9 +196,16 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   text-align: left;
   cursor: pointer;
 }
-.transaction-row:first-of-type { border-radius: 14px 14px 0 0; }
-.transaction-row:last-child { border-bottom: 0; border-radius: 0 0 14px 14px; }
-.transaction-row:only-of-type { border-radius: 14px; }
+/* 圆角和分隔线由外层滑动容器管理，避免每个内层按钮都被判为最后一行。 */
+.swipe-transaction { min-width: 0; border-bottom: 1px solid var(--border); }
+.swipe-transaction:first-of-type { border-radius: 12px 12px 0 0; }
+.swipe-transaction:last-child { border-bottom: 0; border-radius: 0 0 12px 12px; }
+.swipe-transaction:only-of-type { border-radius: 12px; }
+.swipe-transaction .transaction-row { border-bottom: 0; }
+.swipe-transaction .compact-transaction { border-top: 0; }
+.swipe-transaction .van-swipe-cell { border-radius: inherit; }
+.swipe-transaction:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.swipe-repeat-button { width: 96px; height: 100%; min-height: 52px; padding: 0 12px; border: 0; background: var(--primary); color: var(--on-primary); font-weight: 650; cursor: pointer; }
 .transaction-row:active { background: var(--surface-soft); }
 .category-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-soft); font-size: 20px; }
 .transaction-copy { display: flex; flex-direction: column; min-width: 0; gap: 3px; }
@@ -348,6 +355,19 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .sheet { display: flex; flex-direction: column; width: min(100%, 520px); height: 100dvh; padding-top: var(--page-top-inset); background: var(--background); overflow: hidden; animation: slide-up .22s ease-out; }
 .sheet-header { flex: 0 0 64px; display: grid; grid-template-columns: 80px 1fr 80px; align-items: center; min-height: 64px; padding: 0 8px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--background) 94%, transparent); backdrop-filter: blur(18px); }
 .sheet-header > span { min-width: 80px; }
+
+/* 短确认窗复用语义配色及焦点管理，安全区内始终保留可触摸的取消入口。 */
+.repeat-dialog-backdrop { position: fixed; z-index: 70; inset: 0; display: grid; place-items: center; padding: max(24px, var(--page-top-inset)) 16px max(24px, env(safe-area-inset-bottom)); background: rgb(0 0 0 / 32%); }
+.repeat-dialog { width: min(100%, 360px); max-height: 100%; overflow-y: auto; padding: 24px; border-radius: var(--radius-popup); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.repeat-dialog h2 { margin: 0 0 12px; font-size: 20px; }
+.repeat-dialog > p { margin: 0 0 16px; color: var(--muted); line-height: 1.6; }
+.repeat-entry-preview { display: grid; gap: 12px; margin: 0 0 24px; padding: 16px; border-radius: 12px; background: var(--surface-soft); }
+.repeat-entry-preview > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
+.repeat-entry-preview dt { color: var(--muted); }
+.repeat-entry-preview dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: right; }
+.repeat-dialog .form-error { color: var(--expense); }
+.repeat-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.repeat-dialog-actions button { min-height: 48px; padding-inline: 8px; }
 
 /* 记账表单：收支切换、金额、分类、附加字段和删除确认。 */
 .entry-form { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }

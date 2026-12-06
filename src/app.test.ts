@@ -5,7 +5,7 @@ import test from 'node:test'
 import ts from 'typescript'
 import { computed, ref } from 'vue'
 import { MAX_BACKUP_BYTES, parseBackup, serializeBackup } from './backup.ts'
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, needsBackupReminder } from './domain.ts'
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, copyEntryDraft, needsBackupReminder, shiftMonth, type Transaction } from './domain.ts'
 
 // 直接执行真实组件函数并替换外部 I/O，故障用例无需触碰用户的 IndexedDB。
 const script = readFileSync(new URL('./App.vue', import.meta.url), 'utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
@@ -18,6 +18,90 @@ function appFunction(name: string, context: Record<string, unknown>) {
   context.Error = Error
   return vm.runInNewContext(`${code}\n${name}`, context)
 }
+
+/** 隔离快捷复制的存储与刷新副作用，直接执行组件里的真实处理函数。 */
+function repeatContext() {
+  // 源记录故意使用历史月份，验证新发生时间及新身份均不会覆盖原记录。
+  const original: Transaction = { id: 'original', type: 'expense', amountCents: 1280, categoryId: 'expense-food', note: '午餐', occurredAt: new Date(2020, 0, 2).getTime(), createdAt: 1, updatedAt: 2 }
+  const writes: Transaction[] = []
+  const context = {
+    saving: { value: false }, repeatSource: { value: null as Transaction | null }, repeatError: { value: '' },
+    categories: { value: DEFAULT_CATEGORIES }, month: { value: new Date(2020, 0, 1) }, fatalError: { value: '' },
+    copyEntryDraft, shiftMonth, crypto: { randomUUID: () => 'new-id' }, formatMoney: String, notify: (_message: string) => {},
+    saveTransaction: async (entry: Transaction) => { writes.push(entry) }, refreshTransactions: async () => {}, refreshSearch: async () => {},
+  }
+  return { context, original, writes, open: appFunction('openRepeatEntry', context), confirm: appFunction('confirmRepeatEntry', context) }
+}
+
+// 打开仅保留快照；确认才创建今天的新记录，编辑中的旧主键从不参与快捷保存。
+test('左滑再记一笔确认前不写入，确认后保留业务内容并新增今天的记录', async () => {
+  const { context, original, writes, open, confirm } = repeatContext()
+  open(original)
+  assert.equal(writes.length, 0)
+  assert.notEqual(context.repeatSource.value, original)
+  const before = Date.now()
+  await confirm()
+  assert.equal(writes.length, 1)
+  const entry = writes[0]
+  assert.equal(entry.id, 'new-id')
+  assert.equal(entry.amountCents, original.amountCents)
+  assert.equal(entry.categoryId, original.categoryId)
+  assert.equal(entry.note, original.note)
+  assert.ok(entry.occurredAt >= before && entry.occurredAt <= Date.now())
+  assert.equal(entry.createdAt, entry.occurredAt)
+  assert.equal(entry.updatedAt, entry.occurredAt)
+  assert.equal(original.occurredAt, new Date(2020, 0, 2).getTime())
+  assert.equal(context.month.value.getTime(), shiftMonth(new Date(entry.occurredAt), 0).getTime())
+  assert.equal(context.repeatSource.value, null)
+  await confirm()
+  assert.equal(writes.length, 1)
+})
+
+// 快捷入口不支持收入或失效分类，失败保留确认上下文且允许用户取消。
+test('快捷复制拒绝收入和停用分类，写入失败保留确认窗并允许重试', async () => {
+  const { context, original, writes, open, confirm } = repeatContext()
+  open({ ...original, type: 'income' })
+  assert.equal(context.repeatSource.value, null)
+  open({ ...original, categoryId: 'missing' })
+  await confirm()
+  assert.match(context.repeatError.value, /分类已停用或不可用/)
+  assert.equal(writes.length, 0)
+  assert.equal(context.saving.value, false)
+  context.repeatSource.value = original
+  context.saveTransaction = async () => { throw new Error('磁盘写入失败') }
+  await confirm()
+  assert.equal(context.repeatError.value, '磁盘写入失败')
+  assert.equal(context.repeatSource.value, original)
+  context.saveTransaction = async (entry) => { writes.push(entry) }
+  await confirm()
+  assert.equal(writes.length, 1)
+  assert.equal(context.repeatError.value, '')
+  assert.equal(context.repeatSource.value, null)
+})
+
+// 提交尚未完成时再次确认不得产生第二次写入，读失败也不能恢复已提交的确认窗。
+test('快捷复制拦截重复确认，保存成功但刷新失败仍只写入一次', async () => {
+  const { context, original, writes, open, confirm } = repeatContext()
+  let release: () => void = () => {}
+  context.saveTransaction = async (entry) => {
+    writes.push(entry)
+    await new Promise<void>((resolve) => { release = resolve })
+  }
+  context.refreshTransactions = async () => { throw new Error('读取失败') }
+  open(original)
+  const pending = confirm()
+  await confirm()
+  assert.equal(writes.length, 1)
+  assert.equal(context.saving.value, true)
+  release()
+  await pending
+  assert.equal(context.repeatSource.value, null)
+  assert.equal(context.repeatError.value, '')
+  assert.match(context.fatalError.value, /已保存.*无需再次记账/)
+  assert.equal(context.saving.value, false)
+  await confirm()
+  assert.equal(writes.length, 1)
+})
 
 // 保存结果与刷新结果必须分开，写入失败仍允许修正重试。
 test('保存成功后读取失败关闭表单，写入失败保留表单，忙碌时不重复写入', async () => {

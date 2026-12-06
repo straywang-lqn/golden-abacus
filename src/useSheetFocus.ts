@@ -14,9 +14,9 @@ export function useSheetFocus(panel: Ref<HTMLElement | undefined>, close: () => 
       event.stopPropagation()
       close()
     } else if (event.key === 'Tab') {
-      // 排除禁用和隐藏控件，使首尾循环与当前可见表单一致。
+      // 排除禁用、隐藏和退出 Tab 顺序的控件，收起的滑动操作不能成为循环端点。
       const targets = [...panel.value.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')]
-        .filter((element) => element.getClientRects().length > 0)
+        .filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0)
       const first = targets[0]
       const last = targets.at(-1)
       if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {

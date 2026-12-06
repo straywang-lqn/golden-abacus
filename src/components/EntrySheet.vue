@@ -42,7 +42,8 @@ const datePickerOpen = ref(false)
 // error 是本地校验错误，saveError 是父组件返回的持久化错误。
 const error = ref('')
 const confirmDelete = ref(false)
-const amountInput = ref<HTMLInputElement>()
+// 复制后把焦点移到非输入控件，收起手机键盘并保留抽屉内的焦点循环。
+const cancelButton = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 useSheetFocus(panel, () => { if (!props.saving && !datePickerOpen.value) emit('close') })
 
@@ -66,7 +67,10 @@ watch(() => props.initialDraft, (draft) => {
   date.value = formatDateInput(draft.occurredAt)
   error.value = ''
   confirmDelete.value = false
-  nextTick(() => amountInput.value?.focus())
+  nextTick(() => {
+    panel.value?.querySelector('form')?.scrollTo({ top: 0 })
+    cancelButton.value?.focus({ preventScroll: true })
+  })
 })
 
 /** 校验金额和分类，再把元字符串转换成整数分草稿。 */
@@ -103,7 +107,7 @@ function submit() {
   <div class="sheet-backdrop" @click.self="!saving && $emit('close')">
     <section ref="panel" class="sheet entry-sheet" role="dialog" aria-modal="true" :aria-label="editing ? '编辑记录' : '记一笔'">
       <header class="sheet-header">
-        <button class="text-button" :disabled="saving" @click="$emit('close')">取消</button>
+        <button ref="cancelButton" class="text-button" :disabled="saving" @click="$emit('close')">取消</button>
         <h1>{{ editing ? '编辑记录' : '记一笔' }}</h1>
         <span></span>
       </header>
@@ -118,7 +122,6 @@ function submit() {
         <label class="amount-field">
           <span>¥</span>
           <input
-            ref="amountInput"
             data-initial-focus
             v-model="amount"
             inputmode="decimal"

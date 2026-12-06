@@ -13,6 +13,7 @@ import { MAX_BACKUP_BYTES, parseBackup, serializeBackup } from './backup'
 import { transactionsCsv } from './bills'
 import BillImportSheet from './components/BillImportSheet.vue'
 import EntrySheet from './components/EntrySheet.vue'
+import RepeatEntryDialog from './components/RepeatEntryDialog.vue'
 import BudgetSheet from './components/BudgetSheet.vue'
 import LedgerView from './components/LedgerView.vue'
 import SettingsSheet from './components/SettingsSheet.vue'
@@ -97,6 +98,9 @@ const billLoading = ref(false)
 const billError = ref('')
 const editing = ref<Transaction | null>(null)
 const initialDraft = ref<EntryDraft | null>(null)
+// 左滑复制独立于编辑表单；确认前保留源记录快照，不写入数据库。
+const repeatSource = ref<Transaction | null>(null)
+const repeatError = ref('')
 const budgetOpen = ref(false)
 const budgetError = ref('')
 // 搜索首次打开才加载全部历史，读取失败留在搜索抽屉内重试。
@@ -333,6 +337,45 @@ function openCopyEntry(item: Transaction) {
   editing.value = null
   initialDraft.value = copyEntryDraft(item, categories.value)
   entryError.value = ''
+}
+
+/** 左滑入口只打开确认窗，收入和忙碌状态不能绕过界面限制。 */
+function openRepeatEntry(item: Transaction) {
+  if (saving.value || repeatSource.value || item.type !== 'expense') return
+  repeatSource.value = { ...item }
+  repeatError.value = ''
+}
+
+/** 确认时重新取今天，以新主键保存副本，原记录及编辑状态保持独立。 */
+async function confirmRepeatEntry() {
+  if (saving.value || !repeatSource.value) return
+  saving.value = true
+  repeatError.value = ''
+  try {
+    // 复用领域层的日期、金额与分类规则，停用分类不能静默归到其他类别。
+    const draft = copyEntryDraft(repeatSource.value, categories.value)
+    if (!draft.categoryId) {
+      repeatError.value = '原分类已停用或不可用，请取消后在编辑页使用“再记一笔”重新选择分类'
+      return
+    }
+    // 领域函数返回普通草稿，补齐新身份后再交给 IndexedDB，绝不覆盖源记录。
+    await saveTransaction({ ...draft, id: crypto.randomUUID(), createdAt: draft.occurredAt, updatedAt: draft.occurredAt })
+    // 写入成功立即关闭确认窗；后续刷新失败不能让用户重试造成重复记账。
+    repeatSource.value = null
+    month.value = shiftMonth(new Date(draft.occurredAt), 0)
+    try {
+      await refreshTransactions()
+      await refreshSearch()
+    } catch {
+      fatalError.value = '记录已保存，但列表刷新失败；请重新打开应用查看，无需再次记账'
+    }
+    const category = categories.value.find((item) => item.id === draft.categoryId)
+    notify(`已记录 ${formatMoney(draft.amountCents)} ${category?.name ?? '支出'}`)
+  } catch (error) {
+    repeatError.value = error instanceof Error ? error.message : '保存失败，请重试'
+  } finally {
+    saving.value = false
+  }
 }
 
 /** 补齐主键和审计时间，先持久化普通对象，再刷新响应式列表。 */
@@ -617,6 +660,7 @@ onMounted(async () => {
       :saving="saving"
       @select-month="selectMonth"
       @edit="openEditEntry"
+      @repeat="openRepeatEntry"
       @add="openNewEntry"
       @settings="openSettings"
       @search="openSearch()"
@@ -632,6 +676,7 @@ onMounted(async () => {
       :categories="categories"
       @select-month="selectMonth"
       @edit="openEditEntry"
+      @repeat="openRepeatEntry"
       @settings="openSettings"
     />
 
@@ -667,6 +712,7 @@ onMounted(async () => {
       @close="searchOpen = false"
       @retry="refreshSearch"
       @edit="openEditEntry"
+      @repeat="openRepeatEntry"
     />
     <BudgetSheet
       v-if="budgetOpen"
@@ -721,6 +767,16 @@ onMounted(async () => {
       @close="billImportOpen = false"
       @retry="openBillImporter"
       @confirm="importBills"
+    />
+    <!-- 快捷记录使用独立确认窗，确认前不打开表单、不调用数据库写入。 -->
+    <RepeatEntryDialog
+      v-if="repeatSource"
+      :item="repeatSource"
+      :category="categories.find((category) => category.id === repeatSource?.categoryId)"
+      :saving="saving"
+      :error="repeatError"
+      @close="!saving && (repeatSource = null)"
+      @confirm="confirmRepeatEntry"
     />
   </div>
 </template>
